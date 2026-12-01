@@ -15,10 +15,15 @@ const EMPTY_FORM = {
 export default function CamerasPage() {
   const { cameras, refresh } = useDashboardData();
   const [form, setForm] = useState(EMPTY_FORM);
+  const [sourceType, setSourceType] = useState('rtsp');
+  const [showPhoneGuide, setShowPhoneGuide] = useState(false);
   const [error, setError] = useState('');
   const [authIssue, setAuthIssue] = useState(false);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testMessage, setTestMessage] = useState('');
+  const [testOk, setTestOk] = useState<boolean | null>(null);
   const [editing, setEditing] = useState<Camera | null>(null);
   const [editForm, setEditForm] = useState({ zone: '', direction: '', active: true, stream_url: '' });
   const [actionError, setActionError] = useState('');
@@ -26,6 +31,29 @@ export default function CamerasPage() {
 
   const update = (key: keyof typeof EMPTY_FORM, value: string | boolean) => {
     setForm((current) => ({ ...current, [key]: value }));
+  };
+
+  const testSource = async () => {
+    if (!form.stream_url.trim()) {
+      setTestOk(false);
+      setTestMessage('أدخل مصدر الكاميرا أولاً.');
+      return;
+    }
+    setTesting(true);
+    setTestMessage('جارٍ فتح المصدر وقراءة أول إطار...');
+    setTestOk(null);
+    try {
+      const result = await api.testCamera(form.stream_url.trim());
+      setTestOk(result.ok);
+      setTestMessage(result.ok
+        ? `${result.message} — ${result.width}×${result.height}${result.fps ? ` · ${result.fps} FPS` : ''}`
+        : result.message);
+    } catch (err) {
+      setTestOk(false);
+      setTestMessage(err instanceof ApiError ? err.message : 'تعذّر اختبار المصدر.');
+    } finally {
+      setTesting(false);
+    }
   };
 
   const addCamera = async (event: FormEvent) => {
@@ -137,15 +165,71 @@ export default function CamerasPage() {
           />
         </label>
         <label className="space-y-2 text-xs text-slate-300">
-          رابط البث RTSP/HTTP
+          نوع مصدر الكاميرا
+          <select
+            className="field"
+            value={sourceType}
+            onChange={(event) => {
+              const type = event.target.value;
+              setSourceType(type);
+              const examples: Record<string, string> = {
+                rtsp: 'rtsp://user:password@192.168.1.50:554/stream',
+                http: 'http://192.168.1.50:8080/video',
+                usb: 'usb://0',
+                phone: 'http://192.168.1.20:8080/video',
+                adb: 'adb://8080/video',
+              };
+              update('stream_url', examples[type] || '');
+              setTestMessage('');
+              setTestOk(null);
+            }}
+          >
+            <option value="rtsp">كاميرا مراقبة / NVR — RTSP</option>
+            <option value="http">بث HTTP / MJPEG / HLS</option>
+            <option value="usb">كاميرا USB أو WebCam متصلة بالكمبيوتر</option>
+            <option value="phone">هاتف عبر الشبكة — IP Camera</option>
+            <option value="adb">هاتف عبر USB — ADB port-forward</option>
+          </select>
+          <span className="block text-[11px] leading-relaxed text-slate-500">اختر النوع ليظهر مثال جاهز، ثم استبدل العنوان ببيانات كاميرتك.</span>
+          {(sourceType === 'phone' || sourceType === 'adb') && (
+            <button type="button" className="text-right text-xs font-bold text-cyan-300 underline decoration-cyan-500/40 underline-offset-4" onClick={() => setShowPhoneGuide((current) => !current)}>
+              {showPhoneGuide ? 'إخفاء تعليمات الهاتف' : 'عرض تعليمات تشغيل كاميرا الهاتف'}
+            </button>
+          )}
+        </label>
+        {showPhoneGuide && (sourceType === 'phone' || sourceType === 'adb') && (
+          <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-xs leading-6 text-slate-300 md:col-span-2">
+            <p className="mb-2 font-bold text-cyan-300">الهاتف ليس مصدراً للبث تلقائياً</p>
+            <p>ثبت تطبيق IP Webcam أو أي تطبيق موثوق يقدم MJPEG/RTSP، وافتحه وامنحه صلاحية الكاميرا والميكروفون ثم اضغط Start server.</p>
+            {sourceType === 'adb' ? (
+              <>
+                <p className="mt-2">فعّل USB debugging ثم شغّل الأمر التالي في PowerShell من مجلد المشروع:</p>
+                <code dir="ltr" className="mt-1 block rounded-lg bg-slate-950 p-2 font-mono text-emerald-300">powershell -ExecutionPolicy Bypass -File .\tools\start_phone_camera.ps1</code>
+                <p className="mt-2">بعد ظهور رسالة النجاح استخدم:</p>
+                <code dir="ltr" className="block rounded-lg bg-slate-950 p-2 font-mono text-blue-300">adb://8080/video</code>
+              </>
+            ) : (
+              <p className="mt-2">اجعل الهاتف والكمبيوتر على نفس الشبكة، ثم أدخل رابط الفيديو الذي يعرضه التطبيق، مثل <b dir="ltr">http://192.168.1.20:8080/video</b>.</p>
+            )}
+          </div>
+        )}
+        <label className="space-y-2 text-xs text-slate-300">
+          رابط أو مصدر الكاميرا
           <input
             name="cameraStream"
             dir="ltr"
-            placeholder="rtsp://user:password@host:554/stream"
+            placeholder="rtsp://... أو http://... أو usb://0 أو adb://8080"
             className="field"
             value={form.stream_url}
-            onChange={(event) => update('stream_url', event.target.value)}
+            onChange={(event) => { update('stream_url', event.target.value); setTestMessage(''); setTestOk(null); }}
           />
+          <span className="block text-[11px] leading-relaxed text-slate-500">USB: <b dir="ltr">usb://0</b> · هاتف ADB: <b dir="ltr">adb://8080</b> · يجب أن يكون المصدر متاحاً للـ Backend.</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => void testSource()} disabled={testing || !form.stream_url.trim()} className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs font-bold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40">
+              {testing ? 'جارٍ الاختبار...' : 'اختبار الاتصال الآن'}
+            </button>
+            {testMessage && <span className={`text-xs ${testOk ? 'text-emerald-300' : testOk === false ? 'text-rose-300' : 'text-slate-400'}`}>{testMessage}</span>}
+          </div>
         </label>
         <label className="space-y-2 text-xs text-slate-300">
           اتجاه الحركة

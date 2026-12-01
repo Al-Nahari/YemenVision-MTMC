@@ -67,6 +67,19 @@ Application bundle generation complete.
 
 ### Model registry
 
+### Verification rerun — 2026-11-26
+
+The environment now imports OpenCV, Torch, TorchVision, Ultralytics, and NumPy successfully. However, the canonical local `models/reid_best.pt` still fails objective checkpoint validation:
+
+- SHA-256: `9b36b249e57d53d52c7fcb784a46d82eef0036371f608087c349192460c96a01`
+- `zipfile.is_zipfile`: `False`
+- `torch.load`: fails with `failed finding central directory`
+- `yv check-models --json`: `FAIL`
+
+The manifest was intentionally not changed because accepting this artifact would violate the trusted-model contract.
+
+
+
 `yv check-models --json` currently reports `FAIL`:
 
 - `detector_best.pt`: SHA-256 matches the manifest

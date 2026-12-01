@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "workload": {
+    "kind": "real_offline_pipeline",
+    "video": "C:\\Users\\M_AK_Nahari\\AppData\\Local\\Temp\\yv_phase0_smoke.avi"
+  },
+  "environment": {
+    "python": "3.14.7 (tags/v3.14.7:823f032, Aug  5 2026, 10:51:32) [MSC v.1944 64 bit (AMD64)]",
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "config": {
+    "frames": 10,
+    "stride": 1,
+    "device": "auto",
+    "imgsz": 320,
+    "with_reid": false,
+    "flip_tta": true
+  },
+  "result": {
+    "status": "COMPLETED",
+    "run_id": "4352394d36230e7d",
+    "output_dir": "benchmarks\\results\\real_run_1795722282\\4352394d36230e7d",
+    "frames_processed": 0,
+    "tracklets_count": 0,
+    "timings": {
+      "detect_seconds": 9.84373350000169,
+      "track_seconds": 0.00017360000128974207,
+      "reid_seconds": 1.2000000424450263e-06
+    },
+    "fps": 0.0
+  },
+  "wall_elapsed_seconds": 10.256061999998565,
+  "throughput_fps": 0.0
+}

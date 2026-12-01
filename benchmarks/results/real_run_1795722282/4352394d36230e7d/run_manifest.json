@@ -1,0 +1,66 @@
+{
+  "camera_id": "benchmark",
+  "config": {
+    "confidence": 0.55,
+    "device": "auto",
+    "flip_tta": true,
+    "imgsz": 320,
+    "iou": 0.6,
+    "with_reid": false
+  },
+  "created_at": "2026-11-26T19:44:53.141857+00:00",
+  "elapsed_seconds": 10.029156900000089,
+  "environment": {
+    "python": "3.14.7 (tags/v3.14.7:823f032, Aug  5 2026, 10:51:32) [MSC v.1944 64 bit (AMD64)]"
+  },
+  "fps": 10.0,
+  "frames_processed": 0,
+  "git_commit": "5cdbeb5eac46e0da1341a7c4ec7dab9ae5c9b27a",
+  "input": "C:\\Users\\M_AK_Nahari\\AppData\\Local\\Temp\\yv_phase0_smoke.avi",
+  "models": {
+    "detector": {
+      "issues": [],
+      "kind": "detector",
+      "metadata": {
+        "classes": [
+          "ambulance",
+          "army vehicle",
+          "auto rickshaw",
+          "bicycle",
+          "bus",
+          "car",
+          "garbagevan",
+          "human hauler",
+          "minibus",
+          "minivan",
+          "motorbike",
+          "pickup",
+          "policecar",
+          "rickshaw",
+          "scooter",
+          "suv",
+          "taxi",
+          "three wheelers -CNG-",
+          "truck",
+          "van",
+          "wheelbarrow"
+        ]
+      },
+      "path": "C:\\Users\\M_AK_Nahari\\Desktop\\computer_vision\\models\\detector_best.pt",
+      "sha256": "8166b81826e181ad84d930ac38e80e90d81ce5c1580003d93c79d9d142a38b8a",
+      "size_bytes": 40528236,
+      "valid": true
+    },
+    "reid": null
+  },
+  "package_version": "0.1.0",
+  "start_time_utc": null,
+  "status": "COMPLETED",
+  "synthetic_test": false,
+  "timings": {
+    "detect_seconds": 9.84373350000169,
+    "reid_seconds": 1.2000000424450263e-06,
+    "track_seconds": 0.00017360000128974207
+  },
+  "tracklets": 0
+}

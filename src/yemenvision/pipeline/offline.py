@@ -114,6 +114,7 @@ class OfflinePipeline:
         track_rows: list[dict[str, Any]] = []
         embeddings: list[np.ndarray] = []
         processed = 0
+        decoded_frames = 0
         actual_metadata = metadata
         try:
             capture = self.capture_factory(path, vid_stride)
@@ -124,6 +125,7 @@ class OfflinePipeline:
             for processed, (frame_index, frame) in enumerate(capture):
                 if max_frames is not None and processed >= max_frames:
                     break
+                decoded_frames += 1
                 detect_start = time.perf_counter()
                 detections = self.detector.detect(frame)
                 timings["detect_seconds"] += time.perf_counter() - detect_start
@@ -174,7 +176,9 @@ class OfflinePipeline:
         manifest = write_run_manifest(run_root / "run_manifest.json", models=self.model_metadata,
                                       config=config or {}, status="COMPLETED")
         manifest.update({"input": str(path), "camera_id": camera_id, "fps": capture.fps if capture else None,
-                         "frames_processed": len({row['frame_index'] for row in track_rows}),
+                         "frames_decoded": decoded_frames,
+                         "frames_processed": decoded_frames,
+                         "frames_with_detections": len({row['frame_index'] for row in track_rows}),
                          "tracklets": len(records), "timings": timings, "elapsed_seconds": elapsed,
                          "start_time_utc": actual_metadata.start_time_utc if 'actual_metadata' in locals() else None,
                          "synthetic_test": False})

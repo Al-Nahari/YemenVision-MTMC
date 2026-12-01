@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -18,10 +18,19 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import Base, SessionLocal, engine, session
-from app.media import media_url, verify_media_request
-from app.models import AuditLog, Camera, DetectionEvent, InferenceJob, ModelVersion, ProcessedVideo, Tracklet, TrafficAggregate
-from app.jobs import video_jobs
 from app.hls import HlsManager
+from app.jobs import video_jobs
+from app.media import media_url, verify_media_request
+from app.models import (
+    AuditLog,
+    Camera,
+    DetectionEvent,
+    InferenceJob,
+    ModelVersion,
+    ProcessedVideo,
+    Tracklet,
+    TrafficAggregate,
+)
 from app.queue import enqueue_job
 from app.schemas import (
     CameraIn,
@@ -30,17 +39,98 @@ from app.schemas import (
     InferenceFrameRequest,
     InferenceFrameResponse,
     InferenceVideoRequest,
-    InferenceVideoResponse,
     ModelIn,
     VideoJobResponse,
 )
 from app.security import rate_limit, require
+from app.services import (
+    ModelManager,
+    _annotate,
+    audit,
+    ingest_event,
+    process_live_frame,
+    process_uploaded_video,
+)
 from app.storage import stream_file
-from app.services import ModelManager, _annotate, audit, ingest_event, process_live_frame, process_uploaded_video
+from yemenvision.registry import ModelRegistry
 
 PROCESSED_VIDEO_DIR = Path(os.getenv('PROCESSED_VIDEO_DIR', 'processed-videos')).resolve()
 PROCESSED_VIDEO_DIR.mkdir(parents=True, exist_ok=True)
 HLS = HlsManager(PROCESSED_VIDEO_DIR)
+
+
+def _is_youtube_url(value: str) -> bool:
+    lower = value.lower()
+    return 'youtube.com/watch' in lower or 'youtu.be/' in lower or 'youtube.com/live/' in lower or 'youtube.com/shorts/' in lower
+
+
+def _resolve_youtube_url(value: str) -> str:
+    """Extract a direct media URL from a YouTube page URL using yt-dlp if available."""
+    try:
+        import yt_dlp  # type: ignore
+    except ImportError as exc:
+        raise ValueError('YouTube support requires yt-dlp. Install it with: pip install yt-dlp') from exc
+    ydl_opts = {
+        'quiet': True,
+        'no_warnings': True,
+        'noplaylist': True,
+        # OpenCV's bundled FFmpeg cannot decode AV1 reliably, so prefer a
+        # progressive H.264/MP4 stream (or at least H.264 video).
+        'format': 'best[ext=mp4][vcodec^=avc1]/best[vcodec^=avc1]/best[ext=mp4]/best',
+        'http_headers': {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        },
+    }
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(value, download=False)
+            if info is None:
+                raise ValueError('Could not extract video information from YouTube URL')
+            url = info.get('url')
+            if url:
+                return url
+            formats = info.get('formats') or []
+            for f in reversed(formats):
+                if f.get('url') and (f.get('vcodec') != 'none' or f.get('acodec') != 'none'):
+                    return f['url']
+            for f in reversed(formats):
+                if f.get('url'):
+                    return f['url']
+            raise ValueError('No playable URL found in YouTube response')
+    except Exception as exc:
+        raise ValueError(f'Failed to resolve YouTube URL: {exc}') from exc
+
+
+def _camera_source(source: str) -> tuple[str | int, int]:
+    """Resolve a stored camera source into an OpenCV input and backend.
+
+    USB-style sources are local to the backend host: ``usb://0`` and
+    ``camera://1`` address camera indices. ``adb://8080`` is a convenience for
+    a phone exposed through ``adb reverse tcp:8080 tcp:8080``; the phone app
+    still needs to provide an MJPEG/HTTP endpoint on that port.
+    """
+    value = source.strip()
+    lower = value.lower()
+    if lower.startswith(('usb://', 'camera://', 'webcam://')):
+        raw_index = value.split('://', 1)[1].strip() or '0'
+        if not raw_index.isdigit():
+            raise ValueError('USB camera source must be usb://0, usb://1, ...')
+        return int(raw_index), cv2_backend('any')
+    if lower.startswith('adb://'):
+        target = value.split('://', 1)[1].strip() or '8080'
+        port_text, _, path = target.partition('/')
+        if not port_text.isdigit() or not 1 <= int(port_text) <= 65535:
+            raise ValueError('ADB camera source must be adb://<forwarded-port>/video')
+        return f'http://127.0.0.1:{port_text}/{path}' if path else f'http://127.0.0.1:{port_text}', cv2_backend('ffmpeg')
+    if _is_youtube_url(value):
+        resolved = _resolve_youtube_url(value)
+        return resolved, cv2_backend('ffmpeg')
+    return value, cv2_backend('ffmpeg')
+
+
+def cv2_backend(name: str) -> int:
+    import cv2
+    return cv2.CAP_ANY if name == 'any' else cv2.CAP_FFMPEG
 
 
 def _run_hls_detection(source: str, camera_id: str, stop_event: Any) -> None:
@@ -50,8 +140,9 @@ def _run_hls_detection(source: str, camera_id: str, stop_event: Any) -> None:
     deliberately never written to disk, so live sessions cannot create video
     artifacts while still producing DetectionEvent rows.
     """
-    import cv2
     from datetime import datetime, timezone
+
+    import cv2
 
     db = SessionLocal()
     capture = cv2.VideoCapture(source, cv2.CAP_FFMPEG)
@@ -232,6 +323,33 @@ def create_camera(body: CameraIn, user=Depends(require('admin', 'operator')), db
 def cameras(user=Depends(require('admin', 'operator', 'analyst')), db: Session = Depends(session)):
     return list(db.scalars(select(Camera).order_by(Camera.id)).all())
 
+@app.get('/api/v1/cameras/test', dependencies=[Depends(rate_limit)])
+def test_camera_source(
+    source: str = Query(..., min_length=1, max_length=2048),
+    user=Depends(require('admin', 'operator')),
+):
+    """Open a camera source and read one frame before the user saves it."""
+    try:
+        import cv2
+        resolved, backend = _camera_source(source)
+        capture = cv2.VideoCapture(resolved, backend)
+        try:
+            if not capture.isOpened():
+                return {'ok': False, 'source': source, 'message': 'تعذر فتح مصدر الكاميرا'}
+            ok, frame = capture.read()
+            if not ok or frame is None:
+                return {'ok': False, 'source': source, 'message': 'تم فتح المصدر لكن لم يصل أي إطار'}
+            height, width = frame.shape[:2]
+            return {
+                'ok': True, 'source': source, 'width': width, 'height': height,
+                'fps': round(float(capture.get(cv2.CAP_PROP_FPS) or 0), 2),
+                'message': 'مصدر الكاميرا يعمل ويعيد إطارات',
+            }
+        finally:
+            capture.release()
+    except Exception as exc:
+        return {'ok': False, 'source': source, 'message': str(exc)}
+
 @app.put('/api/v1/cameras/{camera_id}', dependencies=[Depends(rate_limit)])
 def update_camera(camera_id: str, body: CameraUpdate, user=Depends(require('admin', 'operator')), db: Session = Depends(session)):
     camera = db.get(Camera, camera_id)
@@ -379,29 +497,49 @@ def live_stream(
     try:
         detector = ModelManager.get_detector()
     except Exception as exc:
-        raise HTTPException(503, f'Detector unavailable: {exc}')
+        raise HTTPException(503, f'Detector unavailable: {exc}') from exc
 
     async def generate() -> Any:
-        import cv2
         from datetime import datetime, timezone
+
+        import cv2
 
         result_db = SessionLocal() if persist_results and camera_id else None
         frame_index = 0
 
+        # YouTube extraction is slower than opening a plain stream, so give it
+        # its own budget before the capture timeout starts.
+        resolved_url = url
+        if _is_youtube_url(url):
+            try:
+                resolved_url = await asyncio.wait_for(
+                    asyncio.to_thread(_resolve_youtube_url, url),
+                    timeout=45.0,
+                )
+            except asyncio.TimeoutError:
+                yield b'--frame\r\nContent-Type: text/plain\r\n\r\nYouTube URL resolution timed out\r\n'
+                return
+            except Exception as exc:
+                yield f'--frame\r\nContent-Type: text/plain\r\n\r\nCannot resolve YouTube URL: {exc}\r\n'.encode()
+                return
+
         # Create the RTSP capture in a worker thread with a hard timeout so an
         # unreachable stream cannot block the event loop forever.
         def create_capture() -> Any:
-            cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
-            try:
+            source, backend = _camera_source(resolved_url)
+            params = [
+                cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 15000,
+                cv2.CAP_PROP_READ_TIMEOUT_MSEC, 15000,
+            ]
+            cap = cv2.VideoCapture(source, backend, params)
+            with suppress(Exception):
                 cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-            except Exception:
-                pass
             return cap
 
         try:
             capture = await asyncio.wait_for(
                 asyncio.to_thread(create_capture),
-                timeout=10.0,
+                timeout=20.0,
             )
         except asyncio.TimeoutError:
             yield b'--frame\r\nContent-Type: text/plain\r\n\r\nRTSP stream connection timed out\r\n'
@@ -564,15 +702,15 @@ def infer_video(
 async def upload_video(
     request: Request,
     camera_id: str,
-    max_frames: int = Query(default=300, ge=1, le=3600),
+    processing_fps: float = Query(default=5.0, ge=0.1, le=60.0, description='Frames per second to process'),
     async_processing: bool = Query(default=False, description='Queue the job and return immediately'),
     user=Depends(require('admin', 'operator')),
     db: Session = Depends(session),
 ):
     """Accept the actual video bytes (not a browser-local path).
 
-    ``max_frames`` limits how many frames are decoded and processed; the
-    default of 300 keeps the previous behaviour.
+    ``processing_fps`` controls the sampling rate: the system processes this
+    many frames per second of video, rather than stopping after a fixed frame count.
     """
     content_type = request.headers.get('content-type', '')
     if not content_type.startswith('video/') and content_type != 'application/octet-stream':
@@ -605,7 +743,7 @@ async def upload_video(
             db.commit()
         body = InferenceVideoRequest(
             camera_id=camera_id, video_path=str(temp_path),
-            max_frames=max_frames, original_name=original_name,
+            processing_fps=processing_fps, original_name=original_name,
         )
         if async_processing:
             # The worker owns cleanup of the temporary input and its DB session.
@@ -616,7 +754,7 @@ async def upload_video(
             db.add(InferenceJob(
                 id=job_id, status='queued', progress=0, camera_id=camera_id,
                 original_name=original_name,
-                payload={'video_path': str(queued_path), 'max_frames': max_frames, 'actor': user['subject']},
+                payload={'video_path': str(queued_path), 'processing_fps': processing_fps, 'actor': user['subject']},
                 created_at=now, updated_at=now,
             ))
             db.commit()
@@ -690,7 +828,21 @@ async def upload_video(
             temp_path.unlink(missing_ok=True)
 
 
-@app.get('/api/v1/inference/jobs/{job_id}', response_model=VideoJobResponse, dependencies=[Depends(rate_limit)])
+@app.get('/api/v1/models/status', dependencies=[Depends(rate_limit)])
+def models_status(user=Depends(require('admin', 'operator', 'analyst'))):
+    """Deep report on model status, registry checks, active weights, and version performance."""
+    registry = ModelRegistry(settings.models_dir, trusted_models_only=settings.trusted_models_only)
+    records = registry.discover()
+    detector = ModelManager.get_detector()
+    return {
+        'active_version': ModelManager.version(),
+        'active_device': ModelManager.device(),
+        'models_dir': str(settings.models_dir),
+        'records': [r.as_dict() for r in records],
+        'accelerator': ModelManager.accelerator_info(),
+    }
+
+@app.get('/api/v1/inference/jobs/{job_id}', dependencies=[Depends(rate_limit)])
 def get_inference_job(
     job_id: str,
     user=Depends(require('admin', 'operator', 'analyst')),

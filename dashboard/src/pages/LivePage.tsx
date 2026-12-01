@@ -4,8 +4,8 @@ import { useDashboardData } from '../useDashboardData';
 import { EmptyState, Panel } from '../components/ui';
 
 const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
-const DEFAULT_MAX_FRAMES = 300;
-const MAX_FRAMES_LIMIT = 3600;
+const DEFAULT_PROCESSING_FPS = 5;
+const MAX_PROCESSING_FPS = 60;
 
 /** The backend creates a camera row on demand; derive a safe ID from the file. */
 function cameraIdForVideo(file: File): string {
@@ -21,17 +21,21 @@ export default function LivePage() {
   const { cameras, loading, refresh } = useDashboardData();
   const [selectedCamera, setSelectedCamera] = useState('');
   const [selectedVideo, setSelectedVideo] = useState<File | null>(null);
-  const [maxFrames, setMaxFrames] = useState(DEFAULT_MAX_FRAMES);
+  const [processingFps, setProcessingFps] = useState(DEFAULT_PROCESSING_FPS);
   const [isInferencing, setIsInferencing] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [result, setResult] = useState<InferenceResult | null>(null);
   const [processedVideoUrl, setProcessedVideoUrl] = useState('');
   const [videoError, setVideoError] = useState(false);
   const [error, setError] = useState('');
+  useEffect(() => {
+    void api.modelStatus().catch(() => undefined);
+  }, []);
 
-  // البث الحي يعتمد حصراً على روابط الكاميرات المحفوظة في قاعدة البيانات.
+  // البث الحي من الكاميرات أو من رابط مباشر (RTSP/HTTP/YouTube)
   const [streamError, setStreamError] = useState('');
   const [streamBusy, setStreamBusy] = useState<string | null>(null);
+  const [customUrl, setCustomUrl] = useState('');
   type LiveStream = { id: string; cameraId: string; url: string };
   const [liveStreams, setLiveStreams] = useState<LiveStream[]>([]);
 
@@ -53,9 +57,9 @@ export default function LivePage() {
     setSelectedVideo(file);
   };
 
-  const updateMaxFrames = (value: number) => {
+  const updateProcessingFps = (value: number) => {
     if (Number.isNaN(value)) return;
-    setMaxFrames(Math.min(MAX_FRAMES_LIMIT, Math.max(1, Math.round(value))));
+    setProcessingFps(Math.min(MAX_PROCESSING_FPS, Math.max(0.1, Number(value.toFixed(1)))));
   };
 
   const runInference = async () => {
@@ -69,7 +73,7 @@ export default function LivePage() {
     setUploadProgress(0);
 
     try {
-      const response = await api.uploadVideo(selectedVideo, cameraId, setUploadProgress, maxFrames);
+      const response = await api.uploadVideo(selectedVideo, cameraId, setUploadProgress, processingFps);
       setResult(response);
       setProcessedVideoUrl(response.video_url ? api.mediaUrl(response.video_url) : '');
       await refresh();
@@ -96,6 +100,26 @@ export default function LivePage() {
       setLiveStreams((current) => [...current, { id: `${camera.id}-${Date.now()}`, cameraId: camera.id, url }]);
     } catch (err) {
       setStreamError(err instanceof ApiError ? err.message : 'تعذّر إنشاء رابط البث. تحقق من تشغيل الخادم.');
+    } finally {
+      setStreamBusy(null);
+    }
+  };
+
+  const startStreamFromUrl = async () => {
+    const raw = customUrl.trim();
+    if (!raw) {
+      setStreamError('أدخل رابطاً مباشراً (RTSP/HTTP/YouTube) أولاً.');
+      return;
+    }
+    setError('');
+    setStreamError('');
+    const id = `url_${Date.now()}`;
+    setStreamBusy(id);
+    try {
+      const url = api.liveStreamUrl(raw, null, 5, 640, true);
+      setLiveStreams((current) => [...current, { id, cameraId: raw.length > 48 ? `${raw.slice(0, 48)}…` : raw, url }]);
+    } catch (err) {
+      setStreamError(err instanceof ApiError ? err.message : 'تعذّر إنشاء رابط البث من المصدر المدخل.');
     } finally {
       setStreamBusy(null);
     }
@@ -196,35 +220,49 @@ export default function LivePage() {
           <div className="grid grid-cols-1 items-center gap-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4 md:grid-cols-[1fr_8rem]">
             <div>
               <div className="flex items-center justify-between gap-4">
-                <label htmlFor="max-frames" className="text-xs font-semibold text-slate-300">
-                  عدد الإطارات المراد معالجتها
+                <label htmlFor="processing-fps" className="text-xs font-semibold text-slate-300">
+                  معدل المعالجة (إطار/ثانية)
                 </label>
-                <span className="font-mono text-sm font-bold text-blue-400">{maxFrames}</span>
+                <span className="font-mono text-sm font-bold text-blue-400">{processingFps}</span>
               </div>
               <input
-                id="max-frames"
+                id="processing-fps"
                 type="range"
-                min={1}
-                max={MAX_FRAMES_LIMIT}
-                step={1}
-                value={maxFrames}
-                onChange={(event) => updateMaxFrames(Number(event.target.value))}
+                min={0.1}
+                max={MAX_PROCESSING_FPS}
+                step={0.1}
+                value={processingFps}
+                onChange={(event) => updateProcessingFps(Number(event.target.value))}
                 className="mt-3 w-full accent-blue-500"
               />
-              <p className="mt-1 text-xs text-slate-500">
-                تُعالج أول {maxFrames} إطار من الفيديو. الافتراضي {DEFAULT_MAX_FRAMES}، الأقصى{' '}
-                {MAX_FRAMES_LIMIT}.
+              <div className="mt-2 grid grid-cols-4 gap-1 text-[10px]">
+                <span className={`text-center rounded p-1 ${processingFps < 2 ? 'bg-amber-500/20 text-amber-300' : 'text-slate-500'}`}>
+                  اقتصادي
+                </span>
+                <span className={`text-center rounded p-1 ${processingFps >= 2 && processingFps < 10 ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-500'}`}>
+                  متوازن
+                </span>
+                <span className={`text-center rounded p-1 ${processingFps >= 10 && processingFps < 30 ? 'bg-blue-500/20 text-blue-300' : 'text-slate-500'}`}>
+                  عالي
+                </span>
+                <span className={`text-center rounded p-1 ${processingFps >= 30 ? 'bg-rose-500/20 text-rose-300' : 'text-slate-500'}`}>
+                  أقصى
+                </span>
+              </div>
+              <p className="mt-2 text-xs text-slate-500">
+                معالجة {processingFps.toFixed(1)} إطار/ث —{' '}
+                {processingFps < 2 ? 'توفير الموارد' : processingFps < 10 ? 'أفضل توازن' : processingFps < 30 ? 'دقة عالية' : 'GPU قوي مطلوب'}
               </p>
             </div>
             <input
               type="number"
-              aria-label="ضبط عدد الإطارات"
+              aria-label="ضبط معدل الإطارات في الثانية"
               dir="ltr"
-              min={1}
-              max={MAX_FRAMES_LIMIT}
-              step={1}
-              value={maxFrames}
-              onChange={(event) => updateMaxFrames(Number(event.target.value))}
+              min={0.1}
+              max={MAX_PROCESSING_FPS}
+              step={0.1}
+              value={processingFps}
+              onChange={(event) => updateProcessingFps(Number(event.target.value))}
               className="field w-full text-center md:w-32"
             />
           </div>
@@ -259,10 +297,18 @@ export default function LivePage() {
                   الفيديو المعالج جاهز للمشاهدة في المشغّل أدناه مباشرة.
                 </p>
               )}
-              <div className="grid grid-cols-2 gap-4 font-mono text-xs md:grid-cols-4">
+              <div className="grid grid-cols-2 gap-4 font-mono text-xs md:grid-cols-6">
                 <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-                  <p className="text-slate-400">الإطارات المعالجة</p>
+                  <p className="text-slate-400">إطارات التحليل</p>
                   <p className="text-lg font-bold text-white">{result.frames_processed}</p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
+                  <p className="text-slate-400">إجمالي المصدر</p>
+                  <p className="text-lg font-bold text-cyan-400">{result.source_frames ?? '—'}</p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
+                  <p className="text-slate-400">معدل التحليل</p>
+                  <p className="text-lg font-bold text-blue-400">{result.processing_fps ?? processingFps} fps</p>
                 </div>
                 <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
                   <p className="text-slate-400">المسارات المتولدة</p>
@@ -287,7 +333,7 @@ export default function LivePage() {
             <div>
               <h3 className="text-lg font-bold text-white">المراقبة الحية</h3>
               <p className="mt-1 text-sm text-slate-400">
-                اختر الكاميرا واضغط بث. كل كاميرا جديدة تظهر بجانب البث الحالي، وتُحفظ نتائج الكشف فقط.
+                اختر الكاميرا واضغط بث، أو أدخل رابطاً مباشراً (RTSP/HTTP/YouTube) للبث التجريبي.
               </p>
             </div>
             {streaming && (
@@ -295,6 +341,29 @@ export default function LivePage() {
                 إيقاف جميع البثوث ({liveStreams.length})
               </button>
             )}
+          </div>
+
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+            <p className="mb-2 text-xs font-semibold text-slate-300">بث من رابط مباشر (اختبار)</p>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <input
+                type="text"
+                value={customUrl}
+                onChange={(e) => setCustomUrl(e.target.value)}
+                placeholder="https://www.youtube.com/watch?v=... أو rtsp://... أو http://..."
+                className="field flex-1"
+                dir="ltr"
+              />
+              <button
+                type="button"
+                onClick={() => void startStreamFromUrl()}
+                disabled={streamBusy !== null}
+                className="rounded-xl bg-gradient-to-l from-emerald-600 to-teal-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {streamBusy !== null ? 'جاري...' : 'بث من الرابط'}
+              </button>
+            </div>
+            <p className="mt-2 text-[11px] text-slate-500">ملاحظة: روابط يوتيوب تُحوّل عبر الخادم (يتطلب yt-dlp مثبتاً). البث قد يتأخر في البداية.</p>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">

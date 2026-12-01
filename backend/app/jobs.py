@@ -7,11 +7,11 @@ worker, so the HTTP API does not need to change when scaling out.
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from uuid import uuid4
 
 

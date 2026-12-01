@@ -1,0 +1,12 @@
+{
+  "name": "synthetic_cpu",
+  "seed": 42,
+  "frames": 120,
+  "warmup": 10,
+  "repeats": 3,
+  "width": 320,
+  "height": 192,
+  "objects": 6,
+  "ocr": false,
+  "reid": false
+}

@@ -1,0 +1,12 @@
+{
+  "assets": [
+    {
+      "name": "custom_vehicle_dataset",
+      "url": "https://example.org/vehicle_dataset.zip",
+      "file": "archives/custom_vehicle_dataset.zip",
+      "extract_to": "vehicle_dataset",
+      "sha256": null
+    }
+  ],
+  "notes": "Replace example URLs with licensed public datasets. Kaggle/HuggingFace assets use their own credentials and are configured in the notebook."
+}

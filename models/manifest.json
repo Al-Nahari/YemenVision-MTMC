@@ -1,23 +1,73 @@
 {
-  "models": {
+  "created_utc": "2026-11-28T12:15:33+00:00",
+  "files": {
+    "config.json": {
+      "sha256": "f43def409ccbab7ff80ace5a9c41c880b5748318eec4c4b95a18cb4306e6d7aa",
+      "bytes": 4074
+    },
+    "detector.pt": {
+      "sha256": "6d7ce6e9312eb990f29cbe863c755ca39c847eb2386951f0742d50584783ba12",
+      "bytes": 5484826
+    },
+    "plate_detector.pt": {
+      "sha256": "65700502d0bc9de4606998442ca4d7849be6ffc1ec8a2348ebb3269edb69b83e",
+      "bytes": 5499418
+    },
+    "plate_ocr.pt": {
+      "sha256": "11354a26c90df088693d3adc33c0a6fc7c83246ce34916d9428a3fcc9f48e9a4",
+      "bytes": 24368392
+    },
+    "reid_0.pt": {
+      "sha256": "72e584f8df2b165383b76ec381a1176cd78f0f55c54a4a05c862891cf780b184",
+      "bytes": 6432659
+    },
+    "vehicle_type_cls.pt": {
+      "sha256": "65438080cba8cee0354ff2a5e707682de979080b945d5f0804e9259dc1b9ad04",
+      "bytes": 6385931
+    },
+    "yemenvision/yv_core.py": {
+      "sha256": "e861a6b7aac849c4ce794a2a2b10b87cd3578fa6c0ea163cceaa2b0949bea285",
+      "bytes": 10751
+    },
+    "yemenvision/yv_data.py": {
+      "sha256": "14ee85ed5b80027892696543e99866ea1b5427f960ad9b24332582600a47059a",
+      "bytes": 37417
+    },
+    "yemenvision/yv_logic.py": {
+      "sha256": "94bb0efb957aa59d19a7f03283b5bd185e14745b3db68c6fb4746cf99f93684b",
+      "bytes": 18951
+    },
+    "yemenvision/yv_models.py": {
+      "sha256": "70067009e7060919bb2b15f1c10fcd1a4cfdb2a6b067e2fa7d5c8fab3c4c4cf6",
+      "bytes": 32383
+    },
+    "yemenvision/yv_pipeline.py": {
+      "sha256": "86407c60ce98a328a063ff9f22ec4d19e826c41c70db052502adee4a762a53e0",
+      "bytes": 20649
+    },
     "detector_best.pt": {
       "sha256": "8166b81826e181ad84d930ac38e80e90d81ce5c1580003d93c79d9d142a38b8a",
-      "kind": "detector",
-      "from": "/content/drive/MyDrive/YemenVision_MTMC/stage5/20261118T125424Z/detector/y11m_coco/best.pt"
+      "bytes": 40528236
     },
     "reid_best.pt": {
-      "sha256": "956b55a30585f89859d02524e44b7f73bd53362f871f0b098f0badf1fd756c18",
-      "kind": "reid",
-      "from": "/content/drive/MyDrive/YemenVision_MTMC/stage5/20261118T125424Z/reid_v2_final.pt",
-      "observed_local_sha256": "3cd6b60e6799e97711198b0cc7193d1d47757f3850c6abf6e0d0bc2fe60e62ee"
+      "sha256": "9b36b249e57d53d52c7fcb784a46d82eef0036371f608087c349192460c96a01",
+      "bytes": 99107447
     },
     "vehicle_attributes.pt": {
       "sha256": "ed6dc9f5415ac592a14615a7f4f3c731d8e86003beafe3ba3cf5ef1f23ed90ee",
-      "kind": "reid_attribute",
-      "from": "/content/drive/MyDrive/YemenVision_MTMC/stage5/20261118T125424Z/vehicle_attributes_v2.pt"
+      "bytes": 158505
+    },
+    "vehicle_giant_bank.pt": {
+      "sha256": "747025f6db03728243d3ebb7adfca914256296b1b0ad63b7bd2f8304173b6ea6",
+      "bytes": 220242
     }
   },
-  "revoked": {
-    "reid_best.pt": "local artifact is truncated (no ZIP central directory); re-export and verify before use"
+  "gates": {
+    "reid": "pass",
+    "vehicle_class": "NOT_EVALUATED",
+    "vehicle_type": "pass",
+    "make_model": "NOT_EVALUATED",
+    "plate_ocr": "NOT_EVALUATED",
+    "detector": "WARN_low_mAP50"
   }
 }

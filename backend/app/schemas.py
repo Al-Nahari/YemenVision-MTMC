@@ -3,6 +3,18 @@ from datetime import datetime
 from pydantic import BaseModel, Field, field_validator
 
 
+SUPPORTED_CAMERA_SCHEMES = ('rtsp://', 'rtsps://', 'http://', 'https://', 'usb://', 'camera://', 'webcam://', 'adb://')
+
+
+def validate_camera_source(value: str | None) -> str | None:
+    if value:
+        normalized = value.strip()
+        if not normalized.lower().startswith(SUPPORTED_CAMERA_SCHEMES):
+            raise ValueError('source must use RTSP, RTSPS, HTTP, HTTPS, USB, camera, webcam, or ADB scheme')
+        return normalized
+    return value
+
+
 class CameraIn(BaseModel):
     id: str = Field(pattern=r'^[A-Za-z0-9_-]{1,64}$')
     zone: str | None = None
@@ -13,9 +25,7 @@ class CameraIn(BaseModel):
     @field_validator('stream_url')
     @classmethod
     def validate_stream_url(cls, value):
-        if value and not value.lower().startswith(('rtsp://', 'rtsps://', 'http://', 'https://')):
-            raise ValueError('stream_url must use RTSP, RTSPS, HTTP, or HTTPS')
-        return value
+        return validate_camera_source(value)
 
 class CameraUpdate(BaseModel):
     zone: str | None = None
@@ -26,9 +36,7 @@ class CameraUpdate(BaseModel):
     @field_validator('stream_url')
     @classmethod
     def validate_stream_url(cls, value):
-        if value and not value.lower().startswith(('rtsp://', 'rtsps://', 'http://', 'https://')):
-            raise ValueError('stream_url must use RTSP, RTSPS, HTTP, or HTTPS')
-        return value
+        return validate_camera_source(value)
 
 
 class EventIn(BaseModel):
@@ -64,9 +72,9 @@ class TrackletOut(BaseModel):
 class InferenceVideoRequest(BaseModel):
     camera_id: str
     video_path: str
-    conf_threshold: float = Field(default=0.55, ge=0.05, le=0.95)
-    iou_threshold: float = Field(default=0.6, ge=0.1, le=0.9)
-    max_frames: int | None = Field(default=None, ge=1)
+    conf_threshold: float = Field(default=0.35, ge=0.05, le=0.95)
+    iou_threshold: float = Field(default=0.5, ge=0.1, le=0.9)
+    processing_fps: float = Field(default=5.0, ge=0.1, le=60.0)
     original_name: str | None = None
 
 class InferenceVideoResponse(BaseModel):
@@ -74,6 +82,9 @@ class InferenceVideoResponse(BaseModel):
     camera_id: str
     video_id: str
     frames_processed: int
+    source_frames: int = 0
+    source_fps: float = 0.0
+    processing_fps: float = 0.0
     tracklets_count: int
     events_count: int
     duration_seconds: float

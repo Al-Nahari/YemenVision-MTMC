@@ -99,11 +99,22 @@ export interface InferenceResult {
   model_version: string;
   duration_seconds: number;
   frames_processed: number;
+  processing_fps?: number;
+  source_fps?: number;
+  source_frames?: number;
   tracklets_count: number;
   events_count: number;
   video_id: string;
   video_url?: string | null;
   [key: string]: unknown;
+}
+
+export interface ModelStatus {
+  active_version: string | null;
+  active_device: string;
+  models_dir: string;
+  records: Array<{ path: string; kind: string; valid: boolean; issues: Array<{ level: string; message: string }>; metadata: Record<string, unknown> }>;
+  accelerator: Record<string, unknown>;
 }
 
 export interface VideoJob {
@@ -188,9 +199,11 @@ async function list<T>(path: string): Promise<T[]> {
 
 export const api = {
   cameras: () => list<Camera>('/cameras'),
+  testCamera: (source: string) => request<{ ok: boolean; source: string; width?: number; height?: number; fps?: number; message: string }>(`/cameras/test?source=${encodeURIComponent(source)}`),
   events: (limit = 20) => list<DetectionEvent>(`/events?limit=${limit}`),
   tracklets: (limit = 20) => list<Tracklet>(`/tracklets?limit=${limit}`),
   traffic: () => list<TrafficAggregate>('/traffic'),
+  modelStatus: () => request<ModelStatus>('/models/status'),
 
   createCamera: (camera: CameraInput) =>
     request<Camera>('/cameras', {
@@ -259,12 +272,9 @@ export const api = {
     const key = localStorage.getItem('yv_api_key') || '';
     if (key) query.set('api_key', key);
     if (cameraId) query.set('camera_id', cameraId);
-    const root = apiBase().replace(/\/api\/v1\/?$/, '');
-    const path = `/live/stream?${query.toString()}`;
-    if (!root) {
-      return path.startsWith('/') ? path : `/${path}`;
-    }
-    return new URL(path, `${root}/`).toString();
+    // Keep the /api/v1 prefix: in dev Vite proxies /api and injects the API
+    // key, while a bare /live/stream path would return the SPA HTML shell.
+    return `${apiBase()}/live/stream?${query.toString()}`;
   },
 
   startHls: (url: string, cameraId?: string | null) =>
@@ -283,13 +293,13 @@ export const api = {
     file: File,
     cameraId: string,
     onProgress: (percent: number) => void,
-    maxFrames: number = 300,
+    processingFps: number = 5,
   ): Promise<InferenceResult> {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       const params = new URLSearchParams({
         camera_id: cameraId,
-        max_frames: String(maxFrames),
+        processing_fps: String(processingFps),
         async_processing: 'true',
       });
       xhr.open('POST', `${apiBase()}/inference/upload?${params.toString()}`);

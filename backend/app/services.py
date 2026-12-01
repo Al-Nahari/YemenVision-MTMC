@@ -14,7 +14,6 @@ from app.config import settings
 from app.media import media_url
 from app.models import AuditLog, DetectionEvent, ProcessedVideo, Tracklet, TrafficAggregate
 from app.plate_reader import engine_status, read_plate
-from app.storage import put_file
 from app.privacy import redact_frame
 from app.schemas import (
     InferenceFrameRequest,
@@ -22,6 +21,7 @@ from app.schemas import (
     InferenceVideoRequest,
     InferenceVideoResponse,
 )
+from app.storage import put_file
 
 LOGGER = logging.getLogger(__name__)
 
@@ -232,10 +232,15 @@ class ModelManager:
 
             names = model.names
             actual = [names[i] for i in range(len(names))] if isinstance(names, dict) else list(names)
-            if actual != EXPECTED_CLASSES:
+            # Accept either the full 21-class Yemen taxonomy or the short 9-class production set
+            SHORT_VEHICLE_CLASSES = [
+                "car", "pickup", "van", "minibus", "bus", "truck",
+                "motorcycle", "bicycle", "three_wheeler",
+            ]
+            if actual != EXPECTED_CLASSES and actual != SHORT_VEHICLE_CLASSES:
                 raise RuntimeError(
-                    f'Detector {record.path.name} does not match the 21-class contract; '
-                    'refusing to run with a different label space'
+                    f'Detector {record.path.name} does not match the detector class contract; '
+                    f'got {len(actual)} classes: {actual[:5]}…'
                 )
 
             cls._detector = model
@@ -295,6 +300,9 @@ def process_uploaded_video(
     if not capture.isOpened():
         raise ValueError('The uploaded file is not a readable video')
     fps = capture.get(cv2.CAP_PROP_FPS) or 25.0
+    processing_fps = min(request.processing_fps, fps)
+    frame_step = max(1, round(fps / processing_fps))
+    source_total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
     if width <= 0 or height <= 0:
@@ -304,40 +312,53 @@ def process_uploaded_video(
     # detection cost and output file size drop without changing the frame count.
     if width > settings.max_infer_width:
         ratio = settings.max_infer_width / width
-        width = max(160, int(width * ratio))
-        height = max(90, int(height * ratio))
+        width = max(320, int(width * ratio))
+        height = max(180, int(height * ratio))
     display_video_id = Path(request.original_name or '').stem or source.stem
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    # Chrome/Edge cannot play OpenCV's default mp4v stream. VP8 in WebM is
-    # supported by OpenCV's FFmpeg backend and by all modern browsers.
+    # Keep the source FPS in the output. We sample inference independently and
+    # reuse the latest annotation between inference frames, preserving duration.
     writer = cv2.VideoWriter(str(output_path), cv2.VideoWriter_fourcc(*'VP80'), fps, (width, height))
     if not writer.isOpened():
         capture.release()
         raise RuntimeError('Could not create a browser-compatible processed video')
 
     started = time.time()
-    frames = events = 0
+    frames = decoded_frames = events = 0
     track_ids: dict[int, dict[str, Any]] = {}
-    max_frames = request.max_frames
+    source_frame_index = -1
+    latest_annotation: Any | None = None
     try:
-        while max_frames is None or frames < max_frames:
+        while True:
             ok, frame = capture.read()
             if not ok:
                 break
+            source_frame_index += 1
+            decoded_frames += 1
             if frame.shape[1] != width or frame.shape[0] != height:
                 frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
+            should_infer = source_frame_index % frame_step == 0
+            if not should_infer:
+                if latest_annotation is not None:
+                    writer.write(latest_annotation)
+                else:
+                    writer.write(frame)
+                if progress_callback and decoded_frames % 3 == 0:
+                    progress_callback(decoded_frames, source_total or None)
+                continue
             with ModelManager.inference_lock():
                 result = detector.track(
                     frame, persist=True, conf=request.conf_threshold,
-                    iou=request.iou_threshold, verbose=False,
+                    iou=request.iou_threshold, tracker="bytetrack.yaml", verbose=False,
                     device=ModelManager.device(),
                 )[0]
             frames += 1
-            if progress_callback and frames % 5 == 0:
-                progress_callback(frames, max_frames)
+            if progress_callback and decoded_frames % 3 == 0:
+                progress_callback(decoded_frames, source_total or None)
             boxes = result.boxes
             if boxes is None or len(boxes) == 0:
-                writer.write(frame)
+                latest_annotation = frame
+                writer.write(latest_annotation)
                 continue
 
             ids = boxes.id.int().cpu().tolist() if boxes.id is not None else [-1] * len(boxes)
@@ -353,7 +374,8 @@ def process_uploaded_video(
             if settings.blur_plates:
                 redact_frame(frame, coords)
             annotated = _annotate(frame, coords, ids, confs, class_names)
-            writer.write(annotated)
+            latest_annotation = annotated
+            writer.write(latest_annotation)
 
             timestamp = datetime.now(timezone.utc)
             frame_index = frames - 1
@@ -486,7 +508,9 @@ def process_uploaded_video(
     db.commit()
     return InferenceVideoResponse(
         status='completed', camera_id=request.camera_id, video_id=display_video_id,
-        frames_processed=frames, tracklets_count=len([key for key in track_ids if key >= 0]),
+        frames_processed=frames, source_frames=source_total or decoded_frames,
+        source_fps=round(fps, 2), processing_fps=round(processing_fps, 2),
+        tracklets_count=len([key for key in track_ids if key >= 0]),
         events_count=events, duration_seconds=round(time.time() - started, 3),
         model_version=ModelManager.version() or 'unknown',
         video_url=media_url(output_path.name),

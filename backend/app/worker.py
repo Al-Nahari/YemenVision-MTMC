@@ -47,7 +47,7 @@ def run_job(job_id: str) -> None:
         request = InferenceVideoRequest(
             camera_id=row.camera_id,
             video_path=str(source),
-            max_frames=payload.get('max_frames'),
+            processing_fps=payload.get('processing_fps', 5.0),
             original_name=row.original_name,
         )
         result = process_uploaded_video(

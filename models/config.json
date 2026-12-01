@@ -1,0 +1,171 @@
+{
+  "mode": "smoke",
+  "tier": "S",
+  "created": "20261128T121533Z",
+  "reid": [
+    {
+      "file": "reid_0.pt",
+      "meta": {
+        "backbone": {
+          "id": "vit_base_patch14_dinov2.lvd142m",
+          "kind": "timm",
+          "res": 224
+        },
+        "embed_dim": 768,
+        "res": 224,
+        "mean": [
+          0.485,
+          0.456,
+          0.406
+        ],
+        "std": [
+          0.229,
+          0.224,
+          0.225
+        ],
+        "n_trainable": 2,
+        "lora_r": 16,
+        "lora_alpha": 32,
+        "n_ids": 32
+      }
+    }
+  ],
+  "mtmc": {
+    "w_app": 0.55,
+    "w_plate": 0.3,
+    "w_cls": 0.15,
+    "assoc_thr": 0.42000000000000004,
+    "plate_exact_bonus": 0.35,
+    "min_tracklet_len": 8,
+    "max_gap_s_default": 600.0,
+    "tracker": "botsort.yaml",
+    "det_conf": 0.25,
+    "det_imgsz": 640
+  },
+  "privacy": {
+    "hash_plates": true,
+    "store_raw_plate": false,
+    "salt": "5784ef8306554251f87fb57ac572869a"
+  },
+  "governorates": [
+    "أمانة العاصمة",
+    "صنعاء",
+    "عدن",
+    "تعز",
+    "إب",
+    "الحديدة",
+    "حضرموت",
+    "ذمار",
+    "حجة",
+    "المحويت",
+    "عمران",
+    "صعدة",
+    "البيضاء",
+    "مأرب",
+    "الجوف",
+    "لحج",
+    "أبين",
+    "شبوة",
+    "المهرة",
+    "الضالع",
+    "ريمة",
+    "سقطرى"
+  ],
+  "taxonomy": {
+    "taxi": "car",
+    "sedan": "car",
+    "hatchback": "car",
+    "suv": "car",
+    "jeep_landcruiser": "car",
+    "hilux": "pickup",
+    "pickup_other": "pickup",
+    "dyna_truck": "truck",
+    "truck_heavy": "truck",
+    "minibus_hiace": "minibus",
+    "bus_daewoo": "bus",
+    "van": "van",
+    "ambulance": "emergency",
+    "police_car": "emergency",
+    "army_vehicle": "military",
+    "motorbike": "two_wheeler",
+    "tuk_tuk": "three_wheeler"
+  },
+  "detector_classes": [
+    "car",
+    "pickup",
+    "van",
+    "minibus",
+    "bus",
+    "truck",
+    "motorcycle",
+    "bicycle",
+    "three_wheeler"
+  ],
+  "fallback_detector": "yolo11m.pt",
+  "gates": {
+    "reid": "pass",
+    "vehicle_class": "NOT_EVALUATED",
+    "vehicle_type": "pass",
+    "make_model": "NOT_EVALUATED",
+    "plate_ocr": "NOT_EVALUATED",
+    "detector": "WARN_low_mAP50"
+  },
+  "inventory": {
+    "detection": {
+      "train": 950,
+      "val": 800,
+      "user_test": 0
+    },
+    "plate_det": {
+      "train": 225,
+      "val": 25
+    },
+    "reid": {
+      "veri776_kaggle/gallery": 2478,
+      "veri776_kaggle/query": 344,
+      "veri776_kaggle/train": 3152
+    },
+    "reid_train_ids": 40,
+    "type_crops": {
+      "car": 60,
+      "truck": 60,
+      "bicycle": 60,
+      "motorcycle": 60,
+      "bus": 60,
+      "three_wheeler": 60,
+      "van": 60,
+      "pickup": 60,
+      "minibus": 6
+    },
+    "yemen_classes": {},
+    "make_model_classes": 0,
+    "ocr_real": 0,
+    "ocr_synth": 1500,
+    "videos": [],
+    "failed_sources": [],
+    "licenses": {
+      "coco_vehicles": "CC BY 4.0 (التسميات) — صور Flickr بتراخيص متنوعة",
+      "openimages_vehicles": "CC BY 4.0 (التسميات)",
+      "openimages_plates": "CC BY 4.0 (التسميات)",
+      "road_vehicles_kaggle": "راجع صفحة المجموعة",
+      "veri776_kaggle": "VeRi-776: بحثي غير تجاري — راجع شروط المصدر"
+    },
+    "ready": {
+      "detector": true,
+      "plate_det": true,
+      "reid": true,
+      "cls_fine": false,
+      "cls_type": true,
+      "cls_mm": false,
+      "ocr": true
+    }
+  },
+  "sources_licenses": {
+    "coco_vehicles": "CC BY 4.0 (التسميات) — صور Flickr بتراخيص متنوعة",
+    "openimages_vehicles": "CC BY 4.0 (التسميات)",
+    "openimages_plates": "CC BY 4.0 (التسميات)",
+    "road_vehicles_kaggle": "راجع صفحة المجموعة",
+    "veri776_kaggle": "VeRi-776: بحثي غير تجاري — راجع شروط المصدر"
+  },
+  "persons_policy": "لا كشف ولا تعرّف على الأشخاص: يُمرَّر للكاشف فئات المركبات فقط"
+}

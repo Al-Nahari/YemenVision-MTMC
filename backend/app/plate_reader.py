@@ -90,7 +90,7 @@ def read_plate(frame: Any, box: list[float], min_confidence: float = 0.55) -> di
         return None
     import cv2
 
-    x1, y1, x2, y2 = (int(round(value)) for value in box)
+    x1, y1, x2, y2 = (round(value) for value in box)
     height, width = frame.shape[:2]
     x1, x2 = max(0, x1), min(width, x2)
     y1, y2 = max(0, y1), min(height, y2)

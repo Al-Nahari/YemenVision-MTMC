@@ -1,0 +1,120 @@
+# YemenVision MTMC — Training Configuration
+# Supports multiple hardware tiers and dataset sizes
+
+# Hardware tiers
+tiers:
+  S:  # Small — T4 / 16GB VRAM / limited data
+    backbones:
+      - id: dinov2_vitl14
+        kind: dinov2
+        res: 224
+        dim: 1024
+    detector_variant: yolo11s
+    det_epochs: 50
+    det_batch: 8
+    reid_epochs: 20
+    reid_batch: 16
+    vehicle_epochs: 15
+    plate_epochs: 20
+    fp16: true
+
+  L:  # Large — A10G / 24GB VRAM / medium data
+    backbones:
+      - id: dinov2_vitl14
+        kind: dinov2
+        res: 224
+        dim: 1024
+      - id: ViT-L-14|laion2b_s32b_b82k
+        kind: openclip
+        res: 224
+        dim: 768
+    detector_variant: yolo11m
+    det_epochs: 100
+    det_batch: 16
+    reid_epochs: 30
+    reid_batch: 32
+    vehicle_epochs: 20
+    plate_epochs: 25
+    fp16: true
+
+  XL:  # Extra Large — A100 / 80GB VRAM / large data (tens of GB)
+    backbones:
+      - id: dinov2_vitg14
+        kind: dinov2
+        res: 224
+        dim: 1536
+      - id: ViT-bigG-14|laion2b_s39b_b160k
+        kind: openclip
+        res: 224
+        dim: 1280
+    detector_variant: yolo11l
+    det_epochs: 150
+    det_batch: 32
+    reid_epochs: 50
+    reid_batch: 64
+    vehicle_epochs: 30
+    plate_epochs: 40
+    fp16: true
+
+  XXL:  # Maximum — Multiple A100s / massive data
+    backbones:
+      - id: dinov2_vitg14
+        kind: dinov2
+        res: 224
+        dim: 1536
+      - id: ViT-bigG-14|laion2b_s39b_b160k
+        kind: openclip
+        res: 224
+        dim: 1280
+      - id: eva02_large_patch14_448.mim_m38m_ft_in22k_in1k
+        kind: timm
+        res: 448
+        dim: 1024
+    detector_variant: yolo11x
+    det_epochs: 200
+    det_batch: 64
+    reid_epochs: 100
+    reid_batch: 128
+    vehicle_epochs: 50
+    plate_epochs: 60
+    fp16: true
+
+# Quality gates (acceptance thresholds)
+quality_gates:
+  detector:
+    map50: 0.50
+    map50_95: 0.30
+    precision: 0.50
+    recall: 0.40
+  reid:
+    map: 0.60
+    rank1: 0.50
+    map_ci_low: 0.50
+    beats_baseline: true
+  vehicle_classifier:
+    top1: 0.70
+    top1_with_reject: 0.75
+  plate_ocr:
+    cer: 0.20
+    exact_match: 0.80
+
+# MTMC association config
+mtmc:
+  tracker: bytetrack.yaml
+  det_conf: 0.25
+  appearance_weight: 0.5
+  plate_weight: 0.3
+  class_weight: 0.15
+  plate_exact_bonus: 0.35
+  assoc_threshold: 0.45
+  max_gap_s: 600.0
+  min_tracklet_len: 8
+  max_crops_per_tracklet: 24
+
+# Data paths (relative to YV_DATA_ROOT)
+data_paths:
+  veri: ReID_uploads/VeRi
+  yemen_reid: yemen_reid_ids
+  vehicle_crops: vehicle_class_crops
+  plates: plates
+  mtmc_videos: mtmc_videos
